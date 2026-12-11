@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Timing-Trainer</title>
+<meta name="claude:search" content="Timing-Trainer für E-Drums und Übungspads. Metronom mit abwechselnden Klick-Phasen (z. B. 10 s an, 10 s aus), liest Schläge per Web MIDI oder Tipp-Fläche und zeigt die Abweichung vom Raster in Millisekunden als Verlaufsdiagramm. Ähnlich einem Gap-Click-Trainer oder Drum-Timing-Coach.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#eef1f5;--card:#fff;--fg:#14213d;--mut:#5d6b82;--line:#d3dae5;--ok:#1f8a5b;--early:#d9770f;--late:#2f66d0;--btn:#14213d;--btnfg:#fff;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e131a;--card:#171e28;--fg:#e6ebf3;--mut:#93a0b5;--line:#2a3443;--ok:#4cc38a;--early:#f0a24a;--late:#7da5f5;--btn:#e6ebf3;--btnfg:#0e131a}}
+:root[data-theme="dark"]{--bg:#0e131a;--card:#171e28;--fg:#e6ebf3;--mut:#93a0b5;--line:#2a3443;--ok:#4cc38a;--early:#f0a24a;--late:#7da5f5;--btn:#e6ebf3;--btnfg:#0e131a}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:1.3rem;margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+label{display:flex;flex-direction:column;font-size:.85rem;color:var(--mut);gap:4px}
+input,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;width:92px}
+select{width:auto}
+label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--fg)}
+input[type=checkbox]{width:20px;height:20px}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px 18px;background:var(--btn);color:var(--btnfg);cursor:pointer}
+button.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--late);outline-offset:2px}
+.state{display:flex;align-items:center;gap:14px}
+#pulse{width:44px;height:44px;border-radius:50%;border:3px solid var(--line);flex:none}
+#pulse.on{background:var(--fg);border-color:var(--fg)}
+#phase{font-weight:600}
+#last{font-size:2.4rem;font-weight:700;line-height:1.1;min-height:2.7rem;font-variant-numeric:tabular-nums}
+#last small{font-size:1rem;font-weight:500;color:var(--mut)}
+canvas{width:100%;height:230px;display:block}
+.leg{font-size:.82rem;color:var(--mut);margin-top:6px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:6px 4px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:500;color:var(--mut);font-size:.85rem}
+#pad{display:flex;align-items:center;justify-content:center;height:90px;border:2px dashed var(--line);border-radius:12px;color:var(--mut);user-select:none;touch-action:manipulation}
+#pad:active{background:var(--bg)}
+#msg{font-size:.88rem;color:var(--mut);margin:8px 0 0}
+.hint{font-size:.82rem;color:var(--mut);margin:8px 0 0}
+</style>
+</head>
+<body>
+<h1>Timing-Trainer</h1>
+
+<div class="card">
+  <div class="row">
+    <label>Tempo (BPM)<input id="bpm" type="number" min="40" max="220" value="80"></label>
+    <label>Raster<select id="div"><option value="1">Viertel</option><option value="2">Achtel</option><option value="4">Sechzehntel</option></select></label>
+    <label>Klick an (s)<input id="on" type="number" min="1" max="120" value="10"></label>
+    <label>Klick aus (s)<input id="off" type="number" min="1" max="120" value="10"></label>
+    <label>Latenz (ms)<input id="offset" type="number" min="-200" max="300" value="0"></label>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <label class="chk"><input id="gap" type="checkbox" checked>Klick zwischendurch ausschalten</label>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button id="go">Start</button>
+    <button id="midi" class="sec">MIDI verbinden</button>
+    <button id="reset" class="sec">Zurücksetzen</button>
+  </div>
+  <p id="msg">Noch nicht verbunden. Zuerst MIDI verbinden oder unten die Tipp-Fläche zum Testen nutzen.</p>
+</div>
+
+<div class="card">
+  <div class="state"><div id="pulse"></div><div><div id="phase">Bereit</div><div id="last">–</div></div></div>
+</div>
+
+<div class="card">
+  <canvas id="chart" role="img" aria-label="Abweichung der letzten Schläge vom Raster in Millisekunden"></canvas>
+  <div class="leg">Gefüllter Punkt: mit Klick. Ring: ohne Klick. Oben spät, unten früh. Das Band zeigt den Zielbereich.</div>
+</div>
+
+<div class="card">
+  <table>
+    <thead><tr><th></th><th>Schläge</th><th>Ø Abweichung</th><th>Streuung</th><th>Im Ziel</th></tr></thead>
+    <tbody id="stats"></tbody>
+  </table>
+  <p class="hint">Ø Abweichung: positiv heißt im Schnitt zu spät, negativ zu früh. Streuung ist die Standardabweichung, also wie gleichmäßig du spielst.</p>
+</div>
+
+<div class="card">
+  <div id="pad">Test-Fläche: hier tippen</div>
+  <p class="hint">Mit E-Drum: USB-Kabel anschließen, „MIDI verbinden“ tippen und erlauben. Das Raster läuft auch weiter, wenn der Klick aus ist. So siehst du, ob du das Tempo hältst.</p>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const TOL=20, RANGE=100, SHOW=40, COUNT_BEATS=4;
+let ctx=null, running=false, t0=0, nextIdx=0, timer=null, hits=[], clicks=[], midi=null, cfg={};
+const stepMs=()=>60000/cfg.bpm/cfg.div;
+
+function readCfg(){
+  cfg={bpm:Math.min(220,Math.max(40,+$('bpm').value||80)),div:+$('div').value,on:Math.max(1,+$('on').value||10),off:Math.max(1,+$('off').value||10),gap:$('gap').checked,offset:+$('offset').value||0};
+}
+function audible(i){
+  if(i<0||!cfg.gap) return true;
+  const cyc=(cfg.on+cfg.off)*1000;
+  return (i*stepMs())%cyc < cfg.on*1000;
+}
+function click(at,type){
+  const o=ctx.createOscillator(), g=ctx.createGain();
+  o.frequency.value=type===2?1800:type===1?1200:800;
+  const v=type===0?0.2:0.6;
+  g.gain.setValueAtTime(0.0001,at);
+  g.gain.exponentialRampToValueAtTime(v,at+0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001,at+0.05);
+  o.connect(g); g.connect(ctx.destination);
+  o.start(at); o.stop(at+0.06);
+}
+function schedule(){
+  const now=performance.now(), cs=COUNT_BEATS*cfg.div;
+  while(t0+nextIdx*stepMs() < now+150){
+    const i=nextIdx, gt=t0+i*stepMs();
+    if(audible(i)){
+      const j=i+cs, beat=Math.floor(j/cfg.div);
+      const type=(j%cfg.div===0)?((beat%4===0)?2:1):0;
+      click(ctx.currentTime+Math.max(0,(gt-now)/1000),type);
+      clicks.push(gt);
+    }
+    nextIdx++;
+  }
+}
+async function start(){
+  readCfg();
+  if(!ctx) ctx=new (window.AudioContext||window.webkitAudioContext)();
+  await ctx.resume();
+  hits=[]; clicks=[];
+  const cs=COUNT_BEATS*cfg.div;
+  t0=performance.now()+600+cs*stepMs();
+  nextIdx=-cs;
+  running=true;
+  timer=setInterval(schedule,25);
+  schedule();
+  $('go').textContent='Stopp';
+  ['bpm','div','on','off','gap','offset'].forEach(k=>$(k).disabled=true);
+}
+function stop(){
+  running=false; clearInterval(timer);
+  $('go').textContent='Start';
+  ['bpm','div','on','off','gap','offset'].forEach(k=>$(k).disabled=false);
+  $('phase').textContent='Gestoppt';
+}
+function onHit(ts){
+  if(!running) return;
+  const t=ts-cfg.offset;
+  const i=Math.round((t-t0)/stepMs());
+  if(i<0) return;
+  const dev=t-(t0+i*stepMs());
+  hits.push({i,dev,ph:audible(i)?'on':'off'});
+  const a=Math.abs(dev), side=a<=TOL?'im Ziel':(dev<0?'früh':'spät');
+  const el=$('last');
+  el.innerHTML=(dev>0?'+':'')+Math.round(dev)+' <small>ms · '+side+'</small>';
+  el.style.color=colorFor(dev);
+  renderStats();
+}
+function colorFor(d){
+  const s=getComputedStyle(document.documentElement);
+  return Math.abs(d)<=TOL?s.getPropertyValue('--ok'):(d<0?s.getPropertyValue('--early'):s.getPropertyValue('--late'));
+}
+function stat(arr){
+  const n=arr.length;
+  if(!n) return ['0','–','–','–'];
+  const m=arr.reduce((s,h)=>s+h.dev,0)/n;
+  const sd=Math.sqrt(arr.reduce((s,h)=>s+(h.dev-m)**2,0)/n);
+  const ok=arr.filter(h=>Math.abs(h.dev)<=TOL).length;
+  return [n,(m>0?'+':'')+m.toFixed(1)+' ms',sd.toFixed(1)+' ms',Math.round(100*ok/n)+' %'];
+}
+function renderStats(){
+  const rows=[['Alle',hits],['Mit Klick',hits.filter(h=>h.ph==='on')],['Ohne Klick',hits.filter(h=>h.ph==='off')]];
+  $('stats').innerHTML=rows.map(([l,a])=>'<tr><td>'+l+'</td>'+stat(a).map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('');
+}
+function draw(){
+  const c=$('chart'), dpr=window.devicePixelRatio||1;
+  const w=c.clientWidth, h=c.clientHeight;
+  if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}
+  const g=c.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,h);
+  const s=getComputedStyle(document.documentElement);
+  const line=s.getPropertyValue('--line'), mut=s.getPropertyValue('--mut'), ok=s.getPropertyValue('--ok');
+  const L=40, R=8, T=8, B=8, pw=w-L-R, ph=h-T-B;
+  const y=d=>T+ph/2-(Math.max(-RANGE,Math.min(RANGE,d))/RANGE)*(ph/2);
+  g.globalAlpha=.14; g.fillStyle=ok; g.fillRect(L,y(TOL),pw,y(-TOL)-y(TOL)); g.globalAlpha=1;
+  g.strokeStyle=line; g.lineWidth=1; g.fillStyle=mut; g.font='11px system-ui,sans-serif'; g.textAlign='right'; g.textBaseline='middle';
+  [-100,-50,0,50,100].forEach(v=>{g.beginPath();g.moveTo(L,y(v));g.lineTo(L+pw,y(v));g.stroke();g.fillText((v>0?'+':'')+v,L-6,y(v))});
+  const arr=hits.slice(-SHOW), step=pw/(SHOW);
+  g.strokeStyle=mut; g.globalAlpha=.5; g.beginPath();
+  arr.forEach((p,k)=>{const x=L+step*(k+.5+(SHOW-arr.length));k?g.lineTo(x,y(p.dev)):g.moveTo(x,y(p.dev))}); g.stroke(); g.globalAlpha=1;
+  arr.forEach((p,k)=>{
+    const x=L+step*(k+.5+(SHOW-arr.length)), col=colorFor(p.dev);
+    g.beginPath(); g.arc(x,y(p.dev),5,0,6.283);
+    if(p.ph==='on'){g.fillStyle=col;g.fill()} else {g.lineWidth=2.5;g.strokeStyle=col;g.stroke()}
+  });
+}
+function frame(){
+  const now=performance.now();
+  while(clicks.length&&clicks[0]<now-120) clicks.shift();
+  const flash=clicks.length&&clicks[0]<=now&&now-clicks[0]<90;
+  $('pulse').classList.toggle('on',!!flash);
+  if(running){
+    const e=now-t0;
+    if(e<0) $('phase').textContent='Einzähler …';
+    else if(!cfg.gap) $('phase').textContent='Klick läuft durchgehend';
+    else{
+      const cyc=(cfg.on+cfg.off)*1000, p=e%cyc;
+      if(p<cfg.on*1000) $('phase').textContent='Klick an · noch '+Math.ceil((cfg.on*1000-p)/1000)+' s';
+      else $('phase').textContent='Klick aus · noch '+Math.ceil((cyc-p)/1000)+' s. Halte das Tempo.';
+    }
+  }
+  draw(); requestAnimationFrame(frame);
+}
+async function initMidi(){
+  const m=$('msg');
+  const env=location.protocol+' · sicherer Kontext: '+(window.isSecureContext?'ja':'nein');
+  m.textContent='Frage MIDI-Zugriff an … ('+env+')';
+  if(!navigator.requestMIDIAccess){m.textContent='Web MIDI ist hier nicht verfügbar ('+env+'). Öffne die Seite als https-Link direkt in Chrome, nicht als lokale Datei.';return}
+  const wait=setTimeout(()=>{m.textContent='Keine Antwort von Chrome ('+env+'). Vermutlich kann hier keine Berechtigungsabfrage erscheinen, z. B. bei einer lokalen Datei oder einer eingebetteten Seite. Öffne die Seite als https-Link direkt in Chrome.'},4000);
+  try{
+    midi=await navigator.requestMIDIAccess();
+    clearTimeout(wait);
+    midi.onstatechange=bindMidi; bindMidi();
+  }catch(e){
+    clearTimeout(wait);
+    m.textContent='MIDI-Zugriff nicht möglich ('+((e&&e.name)||'Fehler')+', '+env+'). Prüfe die Website-Berechtigungen in Chrome und öffne die Seite als https-Link direkt in Chrome.';
+  }
+}
+function bindMidi(){
+  const names=[];
+  midi.inputs.forEach(inp=>{
+    inp.onmidimessage=e=>{const [s,,v]=e.data; if((s&0xF0)===0x90&&v>0) onHit(e.timeStamp)};
+    names.push(inp.name);
+  });
+  $('msg').textContent=names.length?'MIDI verbunden: '+names.join(', '):'Kein MIDI-Gerät gefunden. Prüfe Kabel und ob das E-Drum eingeschaltet ist.';
+}
+$('go').onclick=()=>running?stop():start();
+$('midi').onclick=initMidi;
+$('reset').onclick=()=>{hits=[];$('last').textContent='–';renderStats()};
+$('pad').addEventListener('pointerdown',e=>onHit(e.timeStamp));
+renderStats(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
